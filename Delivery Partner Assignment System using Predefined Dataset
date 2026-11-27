@@ -1,0 +1,256 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.optimize import linear_sum_assignment
+
+df = pd.read_csv("/content/food_delivery_partner_hotel_customer_10partners.csv")
+
+print("Dataset loaded successfully!\n")
+
+print("First 5 rows:")
+print(df.head())
+
+print("\nDataset shape:")
+print(df.shape)
+
+df["Total_Distance_km"] = (
+    df["Partner_to_Hotel_Distance_km"]
+    + df["Hotel_to_Customer_Distance_km"]
+)
+
+print("\nTotal distance calculated successfully.")
+
+def calculate_delivery_time(
+    distance,
+    speed,
+    traffic,
+    road_delay_level,
+    signals
+):
+
+    base_time = (distance / speed) * 60
+
+    traffic_delay = base_time * traffic
+
+    road_delay = base_time * road_delay_level
+
+    signal_delay = signals * 0.5
+
+    total_time = (
+        base_time
+        + traffic_delay
+        + road_delay
+        + signal_delay
+    )
+
+    return round(total_time, 2)
+
+df["Delivery_Time_min"] = df.apply(
+    lambda row: calculate_delivery_time(
+        row["Total_Distance_km"],
+        row["Average_Speed_kmph"],
+        row["Traffic_Level"],
+        row["Road_Delay_Level"],
+        row["Traffic_Signals"]
+    ),
+    axis=1
+)
+
+print("\nDataset with calculated delivery time:\n")
+
+print(
+    df[
+        [
+            "Delivery_Partner",
+            "Hotel",
+            "Customer",
+            "Total_Distance_km",
+            "Average_Speed_kmph",
+            "Traffic_Level",
+            "Road_Delay_Level",
+            "Traffic_Signals",
+            "Delivery_Time_min"
+        ]
+    ]
+)
+
+partners = df["Delivery_Partner"].unique()
+
+customers = df["Customer"].unique()
+
+cost_matrix = df.pivot(
+    index="Delivery_Partner",
+    columns="Customer",
+    values="Delivery_Time_min"
+)
+
+cost_matrix = cost_matrix.reindex(
+    index=partners,
+    columns=customers
+)
+
+print("\n")
+print("=" * 60)
+print("DELIVERY TIME / COST MATRIX")
+print("=" * 60)
+
+print(cost_matrix)
+
+cost = cost_matrix.values
+
+row_ind, col_ind = linear_sum_assignment(cost)
+
+print("\n")
+print("=" * 60)
+print("OPTIMAL ASSIGNMENT")
+print("=" * 60)
+
+total_cost = 0
+
+assignment_results = []
+
+for r, c in zip(row_ind, col_ind):
+
+    partner = partners[r]
+    customer = customers[c]
+
+    delivery_time = cost[r][c]
+
+    route = df[
+        (df["Delivery_Partner"] == partner)
+        &
+        (df["Customer"] == customer)
+    ]
+
+    hotel = route.iloc[0]["Hotel"]
+
+    total_cost += delivery_time
+
+    assignment_results.append(
+        [
+            partner,
+            hotel,
+            customer,
+            delivery_time
+        ]
+    )
+
+    print(
+        f"{partner} -> {hotel} -> {customer}"
+        f" | Delivery Time = {delivery_time:.2f} minutes"
+    )
+
+print("\n")
+print("=" * 60)
+print("TOTAL MINIMUM DELIVERY TIME")
+print("=" * 60)
+
+print(f"Total Delivery Time = {total_cost:.2f} minutes")
+
+result_df = pd.DataFrame(
+    assignment_results,
+    columns=[
+        "Delivery_Partner",
+        "Hotel",
+        "Customer",
+        "Delivery_Time_min"
+    ]
+)
+
+print("\n")
+print("=" * 60)
+print("FINAL ASSIGNMENT TABLE")
+print("=" * 60)
+
+print(result_df.to_string(index=False))
+
+assigned_details = []
+
+for r, c in zip(row_ind, col_ind):
+
+    partner = partners[r]
+    customer = customers[c]
+
+    route = df[
+        (df["Delivery_Partner"] == partner)
+        &
+        (df["Customer"] == customer)
+    ].iloc[0]
+
+    assigned_details.append(
+        [
+            partner,
+            route["Hotel"],
+            customer,
+            route["Partner_to_Hotel_Distance_km"],
+            route["Hotel_to_Customer_Distance_km"],
+            route["Total_Distance_km"],
+            route["Delivery_Time_min"]
+        ]
+    )
+
+assigned_df = pd.DataFrame(
+    assigned_details,
+    columns=[
+        "Delivery_Partner",
+        "Hotel",
+        "Customer",
+        "Partner_to_Hotel_Distance_km",
+        "Hotel_to_Customer_Distance_km",
+        "Total_Distance_km",
+        "Delivery_Time_min"
+    ]
+)
+
+print("\n")
+print("=" * 60)
+print("ASSIGNED ROUTE DETAILS")
+print("=" * 60)
+
+print(assigned_df.to_string(index=False))
+
+plt.figure(figsize=(10, 6))
+
+plt.bar(
+    result_df["Delivery_Partner"],
+    result_df["Delivery_Time_min"]
+)
+
+plt.xlabel("Delivery Partner")
+plt.ylabel("Delivery Time (minutes)")
+plt.title("Optimal Delivery Assignment")
+
+plt.show()
+
+plt.figure(figsize=(10, 6))
+
+plt.bar(
+    assigned_df["Delivery_Partner"],
+    assigned_df["Total_Distance_km"]
+)
+
+plt.xlabel("Delivery Partner")
+plt.ylabel("Total Distance (km)")
+plt.title("Total Distance of Assigned Routes")
+
+plt.show()
+
+print("\n")
+print("=" * 60)
+print("FINAL SUMMARY")
+print("=" * 60)
+
+print(f"Number of Delivery Partners : {len(partners)}")
+print(f"Number of Customers        : {len(customers)}")
+print(f"Minimum Total Delivery Time: {total_cost:.2f} minutes")
+
+print("\nOptimal assignments:")
+
+for _, row in result_df.iterrows():
+
+    print(
+        f"{row['Delivery_Partner']} -> "
+        f"{row['Hotel']} -> "
+        f"{row['Customer']} "
+        f"({row['Delivery_Time_min']:.2f} min)"
+    )
